@@ -98,11 +98,11 @@ As restrições do modelo relacional foram garantidas em duas camadas:
    ```
 2. **Popular o banco com os dados iniciais:**
    ```bash
-   python3 parte2/popular_mongodb.py
+   python3 parte2/popular-mongodb.py
    ```
 3. **Subir a API FastAPI (CRUD):**
    ```bash
-   python3 -m uvicorn main_mongo:app --app-dir parte2 --reload --port 8002
+   python3 -m uvicorn main-mongodb:app --app-dir parte2 --reload --port 8002
    ```
 
 Acesse o Swagger em: `http://127.0.0.1:8002/docs`

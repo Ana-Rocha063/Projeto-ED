@@ -59,7 +59,6 @@ class UsuarioUpdate(BaseModel):
 
 
 class CursoCreate(BaseModel):
-    idCurso: Optional[int] = None
     nome: str
     grau: Optional[Literal["Bacharelado", "Licenciatura Plena"]] = None
     turno: Literal["Matutino", "Vespertino", "Noturno", "Turno Indefinido"]
@@ -89,7 +88,6 @@ class EstudanteUpdate(BaseModel):
 
 
 class VinculoCreate(BaseModel):
-    idVinculo: Optional[int] = None
     mat_estudante: Optional[str] = None
     curso: Optional[int] = None
     data_entrada: Optional[str] = None
@@ -157,9 +155,10 @@ def deletar_usuario(cpf: int):
 
 @app.post("/cursos", status_code=201, tags=["Cursos"])
 def criar_curso(curso: CursoCreate):
-    doc = curso.model_dump()
-    if doc["idCurso"] is None:
-        doc["idCurso"] = proximo_id(db.cursos, "idCurso")
+    doc = {
+        "idCurso": proximo_id(db.cursos, "idCursos"),
+        **curso.model_dump(),
+    }
     try:
         db.cursos.insert_one(doc)
     except (DuplicateKeyError, WriteError) as e:
@@ -276,9 +275,10 @@ def criar_vinculo(vinculo: VinculoCreate):
             status_code=400,
             detail=f"Integridade referencial violada: curso {vinculo.curso} não existe.",
         )
-    doc = vinculo.model_dump()
-    if doc["idVinculo"] is None:
-        doc["idVinculo"] = proximo_id(db.vinculos, "idVinculo")
+    doc = {
+        "idVinculo": proximo_id(db.vinculos, "idVinculo"),
+        **vinculo.model_dump(),
+    }
     try:
         db.vinculos.insert_one(doc)
     except (DuplicateKeyError, WriteError) as e:
