@@ -340,13 +340,17 @@ def criar_turma(turma: TurmaCreate):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
+            # 1. Busca o próximo ID sequencial (ex.: 27 + 1 = 28)
+            cur.execute("SELECT COALESCE(MAX(id_turma), 0) + 1 AS novo_id FROM universidade.turma;")
+            res = cur.fetchone()
+            novo_id = res["novo_id"] if isinstance(res, dict) else res[0]
             cur.execute(
                 """
-                INSERT INTO universidade.turma (cod_disc, numero, ano, semestre)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO universidade.turma (id_turma, cod_disc, numero, ano, semestre)
+                VALUES (%s, %s, %s, %s, %s)
                 RETURNING *;
                 """,
-                (turma.cod_disc, turma.numero, turma.ano, turma.semestre),
+                (novo_id, turma.cod_disc, turma.numero, turma.ano, turma.semestre),
             )
             nova = cur.fetchone()
             conn.commit()
