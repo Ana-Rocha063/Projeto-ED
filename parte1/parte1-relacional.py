@@ -24,6 +24,11 @@ def get_connection():
         cursor_factory=RealDictCursor,
     )
 
+def limpar(valor):
+    if valor in ("string", "", 0, 0.0, ["string"], []):
+        return None
+    return valor
+
 
 # ENUM: classes para restringir e validar os dados recebidos pela API para garantir que apenas os valores exatos aceitos pelos tipos ENUM do PostgreSQL cheguem ao banco de dados
 
@@ -86,10 +91,21 @@ class TurmaCreate(BaseModel):
     ano: Optional[int] = None
     semestre: Optional[int] = None
 
+class TurmaUpdate(BaseModel) :
+    cod_disc: Optional[str] = None
+    numero: Optional[int] = None
+    ano: Optional[int] = None
+    semestre: Optional[int] = None
+
 
 class LecionaModel(BaseModel):
     id_turma: int
     mat_professor: str
+
+class LecionaUpdate(BaseModel):
+    id_turma: Optional[int] = None
+    mat_professor: Optional[str] = None
+
 
 
 # CRUD : usuario
@@ -159,22 +175,22 @@ def atualizar_usuario(cpf: int, usuario: UsuarioUpdate):
             cur.execute(
                 """
                 UPDATE universidade.usuario
-                SET nome = %s,
-                    data_nascimento = %s,
-                    email = %s,
-                    telefone = %s,
-                    login = %s,
-                    senha = %s
+                SET nome = COALESCE(%s, nome),
+                    data_nascimento = COALESCE(%s, data_nascimento),
+                    email = COALESCE(%s, email),
+                    telefone = COALESCE(%s, telefone),
+                    login = COALESCE(%s, login),
+                    senha = COALESCE(%s, senha)
                 WHERE cpf = %s
                 RETURNING *;
                 """,
                 (
-                    usuario.nome,
+                    limpar(usuario.nome),
                     usuario.data_nascimento,
-                    usuario.email,
-                    usuario.telefone,
-                    usuario.login,
-                    usuario.senha,
+                    limpar(usuario.email),
+                    limpar(usuario.telefone),
+                    limpar(usuario.login),
+                    limpar(usuario.senha),
                     cpf,
                 ),
             )
@@ -281,22 +297,22 @@ def atualizar_professor(mat_professor: str, prof: ProfessorUpdate):
             cur.execute(
                 """
                 UPDATE universidade.professor
-                SET cpf = %s,
-                    departamento = %s,
-                    formacao = %s,
-                    data_admissao = %s,
-                    tipo_jornada_trabalho = %s,
-                    salario = %s
+                SET cpf = COALESCE(%s, cpf),
+                    departamento = COALESCE(%s, departamento),
+                    formacao = COALESCE(%s, formacao),
+                    data_admissao = COALESCE(%s, data_admissao),
+                    tipo_jornada_trabalho = COALESCE(%s, tipo_jornada_trabalho),
+                    salario = COALESCE(%s, salario)
                 WHERE mat_professor = %s
                 RETURNING *;
                 """,
                 (
-                    prof.cpf,
-                    prof.departamento,
+                    limpar(prof.cpf),
+                    limpar(prof.departamento),
                     prof.formacao.value if prof.formacao else None,
                     prof.data_admissao,
                     prof.tipo_jornada_trabalho.value if prof.tipo_jornada_trabalho else None,
-                    prof.salario,
+                    limpar(prof.salario),
                     mat_professor,
                 ),
             )
@@ -388,21 +404,27 @@ def buscar_turma(id_turma: int):
 
 
 @app.put("/turmas/{id_turma}", tags=["Turma"])
-def atualizar_turma(id_turma: int, turma: TurmaCreate):
+def atualizar_turma(id_turma: int, turma: TurmaUpdate):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
                 """
                 UPDATE universidade.turma
-                SET cod_disc = %s,
-                    numero = %s,
-                    ano = %s,
-                    semestre = %s
+                SET cod_disc = COALESCE(%s, cod_disc),
+                    numero = COALESCE(%s, numero),
+                    ano = COALESCE(%s, ano),
+                    semestre = COALESCE(%s, semestre)
                 WHERE id_turma = %s
                 RETURNING *;
                 """,
-                (turma.cod_disc, turma.numero, turma.ano, turma.semestre, id_turma),
+                (
+                    limpar(turma.cod_disc), 
+                    limpar(turma.numero), 
+                    limpar(turma.ano), 
+                    limpar(turma.semestre), 
+                    id_turma,
+                ),
             )
             atualizada = cur.fetchone()
             if not atualizada:
@@ -474,19 +496,23 @@ def listar_leciona():
 
 
 @app.put("/leciona/{id_turma}/{mat_professor}", tags=["Leciona"])
-def atualizar_leciona(id_turma: int, mat_professor: str, novo: LecionaModel):
+def atualizar_leciona(id_turma: int, mat_professor: str, novo: LecionaUpdate):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
                 """
                 UPDATE universidade.leciona
-                SET id_turma = %s,
-                    mat_professor = %s
+                SET id_turma = COALESCE(%s, id_turma),
+                    mat_professor = COALESCE(%s, mat_professor)
                 WHERE id_turma = %s AND mat_professor = %s
                 RETURNING *;
                 """,
-                (novo.id_turma, novo.mat_professor, id_turma, mat_professor),
+                (
+                    limpar(novo.id_turma), 
+                    limpar(novo.mat_professor), 
+                    id_turma, 
+                    mat_professor),
             )
             atualizado = cur.fetchone()
             if not atualizado:
