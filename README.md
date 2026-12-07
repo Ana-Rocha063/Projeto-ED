@@ -63,7 +63,7 @@ A Parte 1 implementa o esquema relacional `universidade` no PostgreSQL hospedado
 ### Como executar
 
 ```bash
-uvicorn parte1.main:app --reload --port 8001
+uvicorn parte1.parte1-relacional:app --reload --port 8001
 ```
 
 Acesse a documentação interativa (Swagger) em: `http://127.0.0.1:8001/docs`
