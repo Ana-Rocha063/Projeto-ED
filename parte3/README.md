@@ -1,36 +1,94 @@
-# Parte 3 — Integração de dados
+# Integração de dados acadêmicos — Parte 3
 
-O banco de destino é `universidade_dw`, no PostgreSQL RDS. O usuário de integração é `universidade_etl`. O esquema `etl` recebe o lote preparado pelo extrator Python e o pipeline Apache Hop chama a transformação SQL que preenche o esquema `dw`. A carga é transacional e registra no log a contagem das dimensões, turmas e associações com docentes.
+Projeto prático de Engenharia de Dados. O Data Warehouse usa PostgreSQL no Amazon RDS, esquema `dw`, e rotinas Apache Hop 2.20.0. Integra a base relacional `universidade`, sua representação MongoDB e os arquivos do portal [Dados Abertos UFS — Ensino](https://dados.ufs.br/group/ensino).
 
-## Executar
+## Estrutura prevista
 
-Na raiz do repositório, use Python 3.10 ou superior e Apache Hop 2.20 com Java 21.
-
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -r parte3/requirements.txt
-python parte3/executar.py --hop /caminho/para/hop --baixar
+```text
+parte3/
+  hop/     # projeto Hop, metadados, 15 pipelines .hpl e workflow .hwf
+  csv/     # unidades_academicas.csv, componentes_curriculares.csv, docentes.csv
+           # turmas_2020.csv a turmas_2026.csv
+  sql/     # scripts auxiliares fornecidos neste pacote
+  docs/    # esquema estrela (PNG, SVG e fonte DOT)
+  README.md
 ```
 
-O comando lê as conexões do `.env` da raiz. Para o PostgreSQL fonte, use `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD`. Para o MongoDB fonte, use `MONGO_URI` e, se necessário, `MONGO_DB` (padrão `universidade`). Para o destino, use `DW_HOST`, `DW_PORT`, `DW_NAME`, `DW_USER` e `DW_PASSWORD`. A conexão PostgreSQL exige SSL por padrão, configurável com `DB_SSLMODE` e `DW_SSLMODE`.
+Este diretorio contem os 15 pipelines Apache Hop, o workflow principal, os 10 arquivos CSV, os scripts SQL auxiliares, a documentacao e o diagrama do esquema estrela. As credenciais reais nao sao disponibilizadas no repositorio por motivos de seguranca.
 
-A opção `--baixar` obtém os CSVs ausentes do portal [Dados UFS](https://dados.ufs.br/group/ensino). Os arquivos ficam em `parte3/dados`, que está no gitignore. Para usar arquivos já baixados, omita `--baixar` e, caso estejam em outra pasta, use `--csv /caminho/para/csvs`. Os nomes esperados são `unidades_academicas.csv`, `componentes_curriculares.csv`, `docentes.csv` e `turmas-AAAA.csv` para 2020 a 2026.
+## Instalação e execução
 
-Para executar pelo Hop GUI, cadastre `parte3/hop` como diretório do projeto. Configure as variáveis `DW_*` no ambiente do Hop ou exporte-as junto de `HOP_IMPORT_ENVIRONMENT_VARIABLES=Y` antes de abrir o GUI. Execute `python parte3/extrair.py --baixar` no terminal. O comando imprime o UUID do lote. Abra `carregar-estrela.hpl`, escolha a configuração `local` e informe o UUID no parâmetro `LOTE_ID`. Se o pipeline falhar após a extração, o mesmo UUID pode ser usado em uma nova tentativa pelo GUI ou com `python parte3/executar.py --hop /caminho/para/hop --lote UUID`. Após a carga bem-sucedida, o lote é consumido.
+1. Disponibilizar PostgreSQL 15 ou superior (a restrição `UNIQUE NULLS NOT DISTINCT` requer essa versão) e MongoDB acessível na AWS. Verificar a versão com `SHOW server_version;`.
+2. No RDS, criar o database `dw_universidade` e o login `etl_user` se ainda não existirem. Definir a senha em ambiente privado, nunca no Git. Executar `sql/01_criar_dw.sql` e `sql/02_views.sql` como administrador conectado a esse database. Não é necessário recriar uma instalação existente; conferir o DDL real antes de usar os scripts de reprodução.
+3. No Hop, abrir/importar o projeto cuja pasta inicial é `hop/`. Configurar `bd_fonte` (PostgreSQL `universidade`), `bd_destino` (PostgreSQL `dw_universidade`, login `etl_user`) e `mongo_fonte` (MongoDB `universidade`). Obter host, usuário e senha pelos responsáveis. Configurar a execução local. Não publicar senhas nem arquivos de conexão que as contenham.
+4. Conferir os quatro caminhos CSV com `${PROJECT_HOME}/../csv/`, sendo `PROJECT_HOME` a pasta `hop/`. No pipeline de turmas, manter a expressão `turmas_202[0-6]\.csv`, UTF-8, cabeçalho, separador vírgula, aspas duplas e quebras de linha dentro de campos delimitados. Verificar que todos os sete arquivos foram encontrados.
+5. Abrir `00_workflow_principal.hwf`. A ordem é 01–05 (PostgreSQL), 06–10 (MongoDB), 11–14 (CSV), 15 (integração SQL em lote), Success. A execução de cada pipeline deve terminar antes da próxima etapa, condicionada ao sucesso.
+6. Executar `sql/03_validacao_dw.sql` e comparar as fontes. `sql/06_auditoria_postgresql_fonte.sql` é executado no banco fonte, não no DW. Conferir também a extração MongoDB e os registros CRUD relevantes, inclusive chaves e valores que divergem entre as fontes.
+7. Para a demonstração com DW vazio, fazer backup antes. Somente com todas as fontes disponíveis e autorização, usar `sql/04_limpeza_CONTROLADA.sql` (por padrão desfaz a limpeza; ler instruções internas), executar o workflow e repetir a validação. Executar novamente o workflow sem limpar para testar ausência de duplicidades. Não limpar o banco de origem.
 
-Em outro RDS, o administrador deve criar o database `universidade_dw` e a role de login `universidade_etl` com uma senha própria. Depois, deve executar `esquema.sql` e `permissoes.sql` conectado a esse database.
+## Modelo e tratamento dos dados
 
-## Modelo e regras de integração
+![Esquema estrela](docs/esquema_estrela.png)
 
-- **Fato e dimensões.** Cada linha de `fato_turma` representa uma turma. As dimensões são departamento, disciplina, professor e semestre. A relação `turma_professor` associa vários docentes sem duplicar as métricas. A lotação do professor e o departamento responsável pela disciplina são referências distintas.
-- **Fontes acadêmicas.** A extração consulta as tabelas e coleções em execução, incluindo os registros do script original e alterações via CRUD que alimentam o modelo. Os cadastros presentes em ambas as fontes são conciliados pela chave acadêmica, com prioridade para os atributos do PostgreSQL. As turmas com disciplina, número, ano e período iguais são conciliadas. Os docentes são reunidos e as métricas vêm juntas da fonte com notas, com prioridade para o PostgreSQL quando as duas têm notas. Registros de turma sem a chave completa ficam separados por origem e ID.
-- **Dados abertos.** Turmas de 2020 a 2026 entram se o código do componente estiver no catálogo de graduação (`G`). O CSV não fornece ID de turma, então a chave combina ano, período, componente, código, campus e tipo, com um sufixo para ocorrências repetidas. Docentes do CSV de turmas são vinculados por nome normalizado quando a correspondência é única. Se o nome estiver ausente no catálogo ou for ambíguo, o docente fica identificado apenas pelo nome informado na turma. Os dados abertos têm chaves próprias para evitar associar registros acadêmicos de origens diferentes por coincidência de nome ou código.
-- **Métricas.** O total de matriculados conta todas as matrículas conhecidas. Média, aprovados (nota maior ou igual a 5) e reprovados (nota menor que 5) consideram apenas matrículas com nota e ficam nulos quando nenhuma nota foi informada. Os CSVs da UFS fornecem a quantidade de matriculados e não fornecem notas.
-- **Reexecução.** Cada lote representa uma fotografia das fontes. O pipeline reconstrói as tabelas de destino em uma única transação, sem acumular duplicatas nem manter turmas removidas de todas as fontes. Os identificadores técnicos das dimensões e fatos são gerados novamente a cada carga.
+As dimensões representam departamento, disciplina, professor e semestre. A granularidade da fato é uma associação de turma, disciplina, semestre e professor. Uma turma com vários professores possui múltiplas linhas, com as métricas da turma repetidas. Para calcular matrículas globais da UFS, agrupar por identificação de turma antes de somar. Matrículas não representam alunos únicos.
 
-## Demonstração
+- Os códigos UFS usam prefixo `UFS-`. O identificador original de componente é preservado em `codigo_original`; a chave técnica da disciplina cadastrada usa o `id_componente`. O relacionamento com turmas compara código e nome normalizados. Para correspondência ausente ou ambígua, cria-se registro auxiliar, sem inventar créditos ou departamento. Os dois códigos de departamento ausentes no cadastro recebem descrição explícita de desconhecido.
+- O SIAPE da UFS é mascarado. A chave técnica de professor usa MD5 do nome normalizado; nomes históricos sem correspondência são preservados sem atributos desconhecidos. Podem existir homônimos e variantes de grafia, o que impede afirmar que a contagem equivale ao número de pessoas únicas.
+- A identidade técnica das turmas UFS usa MD5 da representação JSONB dos 18 campos da staging. Duplicatas integralmente idênticas são tratadas como uma linha de origem. Alterações no conteúdo podem mudar a chave, portanto a carga foi projetada para o snapshot utilizado; não é uma estratégia completa de atualização incremental de dados mutáveis.
+- As turmas sem docentes mantêm a FK de professor nula. A média, aprovados (nota >= 5) e reprovados (nota < 5) são nulos quando indisponíveis. Os CSVs da UFS não contêm notas.
+- Os bancos PostgreSQL e MongoDB utilizam a chave `UNIV-` para registros compartilhados. A equivalência de chaves e atributos entre as fontes precisa ser auditada: diferenças podem ser sobrescritas conforme a ordem de execução. Não se deve afirmar cobertura integral dos CRUDs sem conferir as duas fontes e corrigir colisões relevantes.
+- A integração completa preserva todos os níveis dos CSVs. `dw.v_fato_graduacao` seleciona somente disciplinas com nível G confirmado no cadastro. Disciplinas sem nível permanecem desconhecidas. O recorte não comprova o nível acadêmico das turmas UNIV nem das disciplinas auxiliares; confirmar com as fontes ou o professor se a entrega exige exclusividade de graduação na tabela física.
 
-1. Execute `consultas.sql` no destino para mostrar as tabelas vazias.
-2. Execute a integração e mostre os totais registrados no Apache Hop.
-3. Execute `consultas.sql` novamente para conferir as quantidades por origem, ano e período e exibir exemplos de turmas com notas.
+## Resultados de referência — 07/12/2026
+
+| Indicador | Valor informado/validado no ambiente do grupo |
+|---|---:|
+| Departamentos | 240 |
+| Disciplinas | 20.174 |
+| Professores (chaves técnicas) | 3.580 |
+| Semestres | 37 |
+| Fato (associações) | 104.343 |
+| Turmas distintas | 80.889 |
+| Turmas UFS | 80.862 |
+| Associações UFS | 104.316 |
+| Matrículas UFS, origem e DW | 1.524.714 |
+| Turmas UNIV | 27 |
+| Turmas nível G confirmado | 72.932 |
+| Turmas com nível desconhecido | 92 |
+
+| Ano | Turmas UFS | Associações |
+|---|---:|---:|
+| 2020 | 11.217 | 14.553 |
+| 2021 | 11.406 | 14.538 |
+| 2022 | 10.673 | 13.975 |
+| 2023 | 10.829 | 14.134 |
+| 2024 | 11.955 | 15.458 |
+| 2025 | 12.277 | 15.567 |
+| 2026 | 12.505 | 16.091 |
+
+As quantidades correspondem aos arquivos utilizados na entrega; se as fontes mudarem, reavaliar as verificações de quantidade fixa do pipeline 15. As métricas das 27 turmas PostgreSQL coincidiram com o DW. A validação de atributos de disciplinas e professores cadastrados, integridade e duplicidade foi informada sem divergências. Em 07/12/2026, foi realizado com sucesso o teste de reconstrucao do Data Warehouse a partir das tabelas de dimensao e fato vazias. A execucao completa do workflow restabeleceu as quantidades esperadas nas cinco tabelas. Foram realizados dois backups de seguranca. A comparacao integral UFS, a auditoria completa dos CRUDs, a portabilidade em outro computador e a reexecucao apos esse teste ainda nao possuem comprovacao documentada.
+
+## Segurança e entrega
+
+- Não enviar credenciais, arquivos `.env` reais ou metadados com senha ao repositório. Senhas ofuscadas pelo Hop também devem ser protegidas. Se já expostas, solicitar rotação aos responsáveis.
+- Versionar modelos de configuração sem segredos e documentar como preencher as conexões. Verificar `git status` e revisar o conteúdo antes de publicar.
+- Incluir os CSVs ou um meio confiável de obter exatamente o snapshot utilizado; conferir limites de tamanho do repositório.
+- Consolidar os códigos das Partes 1 e 2 e o relatório da Parte 2 com evidências dos métodos CRUD, além dos vídeos já gravados e links conforme orientações de entrega.
+- Usar `sql/05_consultas_apresentacao.sql` para demonstrar o efeito da carga e explicar o tratamento das turmas com múltiplos professores.
+
+
+## Modelos de conexao
+
+Os modelos sem credenciais estao em docs/conexoes-exemplo/.
+
+Copiar bd_fonte.json e bd_destino.json para hop/metadata/rdbms/.
+Copiar mongo_fonte.json para hop/metadata/mongodb-connection/.
+Preencher as conexoes pelo Apache Hop com os dados fornecidos
+privadamente pelos responsaveis e testar as tres conexoes.
+
+Importar hop/ como projeto, com projeto pai default,
+e utilizar a configuracao de execucao local.
+
+Nao versionar os metadados preenchidos com credenciais.
+A versao original dos pipelines foi testada no ambiente do grupo.
+Os modelos de conexao precisam ser configurados no novo ambiente.

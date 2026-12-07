@@ -20,7 +20,7 @@ Projeto-ED/
 |   |-- popular-mongodb.py
 |   |-- main-mongodb.py
 |
-|-- parte-3-integracao/
+|-- parte3/
 |   |-- hop/
 |   |   |-- 00_workflow_principal.hwf
 |   |   |-- 15 pipelines ETL (.hpl)
@@ -30,7 +30,6 @@ Projeto-ED/
 |   |-- docs/
 |   |-- README.md
 |
-|-- parte3/ (implementacao anterior)
 |-- .gitignore
 |-- README.md
 ```
@@ -180,7 +179,7 @@ Construção de um Data Warehouse em PostgreSQL, hospedado no Amazon RDS, utiliz
 
 ### Esquema Estrela
 
-![Esquema estrela](./parte-3-integracao/docs/esquema_estrela.png)
+![Esquema estrela](./parte3/docs/esquema_estrela.png)
 
 O modelo dimensional é composto por quatro dimensões:
 
@@ -229,7 +228,7 @@ O workflow restabeleceu as quantidades esperadas nas cinco tabelas. Dois backups
 ### Como executar
 
 1. Instalar e abrir o Apache Hop.
-2. Importar o projeto localizado em parte-3-integracao/hop/.
+2. Importar o projeto localizado em parte3/hop/.
 3. Configurar as conexões bd_fonte, bd_destino e mongo_fonte.
 4. Configurar a execução local.
 5. Verificar os caminhos dos arquivos CSV.
@@ -238,14 +237,14 @@ O workflow restabeleceu as quantidades esperadas nas cinco tabelas. Dois backups
 
 Os modelos de conexão sem credenciais estão disponíveis na documentação da Parte 3. Devem ser configurados e testados no ambiente de avaliação.
 
-- [Implementação final da Parte 3](./parte-3-integracao/)
-- [Documentação técnica detalhada](./parte-3-integracao/README.md)
-- [Pipelines e workflow](./parte-3-integracao/hop/)
-- [Scripts SQL](./parte-3-integracao/sql/)
-- [Arquivos CSV](./parte-3-integracao/csv/)
+- [Implementação final da Parte 3](./parte3/)
+- [Documentação técnica detalhada](./parte3/README.md)
+- [Pipelines e workflow](./parte3/hop/)
+- [Scripts SQL](./parte3/sql/)
+- [Arquivos CSV](./parte3/csv/)
 - [Portal de Dados Abertos UFS](https://dados.ufs.br/group/ensino)
 
-Para a avaliação, utilizar a pasta parte-3-integracao, correspondente à versão final testada.
+Para a avaliação, utilizar a pasta parte3, correspondente à versão final testada.
 
 ---
 
@@ -272,7 +271,7 @@ Disciplina: Engenharia de Dados — 2026
 - [Script SQL original](./parte1/universidade-dump-engdados.sql)
 - [Relatorio da Parte 2](./parte2/docs/Relatorio_Parte_2_Grupo.docx)
 - [Diagrama MongoDB](./parte2/docs/diagrama_mongodb_universidade.xml)
-- [Documentacao da integracao](./parte-3-integracao/README.md)
+- [Documentacao da integracao](./parte3/README.md)
 
 ## Videos de demonstracao
 
