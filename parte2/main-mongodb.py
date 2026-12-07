@@ -77,7 +77,7 @@ class CursoCreate(BaseModel):
 class CursoUpdate(BaseModel):
     nome: Optional[str] = None
     grau: Optional[Literal["Bacharelado", "Licenciatura Plena"]] = None
-    turno: Optional[Literal["Matutino", "Vespertino", "Noturno", "Turno Indefinido"]]
+    turno: Optional[Literal["Matutino", "Vespertino", "Noturno", "Turno Indefinido"]] = None
     campus: Optional[str] = None
     nivel: Optional[Literal["Graduação", "Mestrado", "Doutorado", "Lato"]] = None
 
@@ -268,6 +268,11 @@ def atualizar_estudante(mat_estudante: str, dados: EstudanteUpdate):
 
 @app.delete("/estudantes/{mat_estudante}", tags=["Estudantes"])
 def deletar_estudante(mat_estudante: str):
+    if db.projetos.find_one({"planos.mat_estudante": mat_estudante}):
+        raise HTTPException(
+            status_code=409,
+            detail="Estudante possui planos de pesquisa vinculados."
+        )
     res = db.estudantes.delete_one({"mat_estudante": mat_estudante})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Estudante não encontrado.")

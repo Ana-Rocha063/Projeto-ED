@@ -265,3 +265,11 @@ Disciplina: Engenharia de Dados — 2026
 - Ana Laylla Medeiros Rocha
 - Raíssa Cavalcante de Albuquerque Bitencurte
 - Natalia da Silva dos Santos
+
+
+## Documentacao complementar
+
+- [Script SQL original](./parte1/universidade-dump-engdados.sql)
+- [Relatorio da Parte 2](./parte2/docs/Relatorio_Parte_2_Grupo.docx)
+- [Diagrama MongoDB](./parte2/docs/diagrama_mongodb_universidade.xml)
+- [Documentacao da integracao](./parte-3-integracao/README.md)
