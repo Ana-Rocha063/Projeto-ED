@@ -115,3 +115,16 @@ Acesse o Swagger em: `http://127.0.0.1:8002/docs`
 | **Cursos** | `POST /cursos`, `GET /cursos`, `GET /cursos/{id_curso}`, `PUT /cursos/{id_curso}`, `DELETE /cursos/{id_curso}` |
 | **Estudantes** | `POST /estudantes`, `GET /estudantes`, `GET /estudantes/{mat_estudante}`, `PUT /estudantes/{mat_estudante}`, `DELETE /estudantes/{mat_estudante}` |
 | **Vínculos** | `POST /vinculos`, `GET /vinculos`, `GET /vinculos/{id_vinculo}`, `PUT /vinculos/{id_vinculo}`, `DELETE /vinculos/{id_vinculo}` |
+## Versao final da Parte 3 - Integracao de dados
+
+A implementacao final validada encontra-se em [parte-3-integracao](./parte-3-integracao/README.md).
+
+- 15 pipelines Apache Hop.
+- Workflow de integracao automatizado.
+- Integracao PostgreSQL, MongoDB e CSVs da UFS.
+- Scripts SQL e esquema estrela.
+- Teste bem-sucedido de reconstrucao do DW vazio.
+- 104.343 registros na tabela fato.
+
+A pasta parte3 corresponde a uma implementacao anterior.
+Para a avaliacao, utilizar parte-3-integracao.
