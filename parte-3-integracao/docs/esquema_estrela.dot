@@ -1,0 +1,14 @@
+digraph DW {
+ graph [layout=neato,overlap=false,splines=polyline,bgcolor="white",pad=.35,outputorder=edgesfirst, fontname="DejaVu Sans",label="Data Warehouse acadêmico | Esquema estrela",labelloc=t,fontsize=20];
+ node [shape=plain,fontname="DejaVu Sans",pin=true];
+ edge [color="#64748B",penwidth=1.5,dir=none,fontname="DejaVu Sans",fontsize=10];
+ fato [pos="0,0!",label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7" COLOR="#166C65" BGCOLOR="#F0FDFA"><TR><TD BGCOLOR="#166C65"><FONT COLOR="white"><B>dw.fato_turma</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id_fato<BR ALIGN="LEFT"/>identificacao_turma<BR ALIGN="LEFT"/>FK id_professor (opcional)<BR ALIGN="LEFT"/>FK id_disciplina<BR ALIGN="LEFT"/>FK id_departamento (opcional)<BR ALIGN="LEFT"/>FK id_semestre<BR ALIGN="LEFT"/>qtd_matriculados<BR ALIGN="LEFT"/>media_notas<BR ALIGN="LEFT"/>qtd_aprovados<BR ALIGN="LEFT"/>qtd_reprovados</TD></TR></TABLE>>];
+ professor [pos="-4.0,2.0!",label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7" COLOR="#385A83" BGCOLOR="#F1F5F9"><TR><TD BGCOLOR="#385A83"><FONT COLOR="white"><B>dw.dim_professor</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id_professor<BR ALIGN="LEFT"/>UK identificador<BR ALIGN="LEFT"/>nome<BR ALIGN="LEFT"/>jornada_trabalho<BR ALIGN="LEFT"/>formacao<BR ALIGN="LEFT"/>departamento_lotacao</TD></TR></TABLE>>];
+ disciplina [pos="4.0,2.0!",label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7" COLOR="#385A83" BGCOLOR="#F1F5F9"><TR><TD BGCOLOR="#385A83"><FONT COLOR="white"><B>dw.dim_disciplina</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id_disciplina<BR ALIGN="LEFT"/>UK codigo<BR ALIGN="LEFT"/>codigo_original<BR ALIGN="LEFT"/>nome<BR ALIGN="LEFT"/>departamento_responsavel<BR ALIGN="LEFT"/>creditos<BR ALIGN="LEFT"/>nivel</TD></TR></TABLE>>];
+ departamento [pos="-4.0,-2.0!",label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7" COLOR="#385A83" BGCOLOR="#F1F5F9"><TR><TD BGCOLOR="#385A83"><FONT COLOR="white"><B>dw.dim_departamento</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id_departamento<BR ALIGN="LEFT"/>UK codigo<BR ALIGN="LEFT"/>nome</TD></TR></TABLE>>];
+ semestre [pos="4.0,-2.0!",label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="7" COLOR="#385A83" BGCOLOR="#F1F5F9"><TR><TD BGCOLOR="#385A83"><FONT COLOR="white"><B>dw.dim_semestre</B></FONT></TD></TR><TR><TD ALIGN="LEFT">PK id_semestre<BR ALIGN="LEFT"/>ano<BR ALIGN="LEFT"/>periodo<BR ALIGN="LEFT"/>UK (ano, periodo)</TD></TR></TABLE>>];
+ professor -> fato [taillabel="0..1",headlabel="N"];
+ disciplina -> fato [taillabel="1",headlabel="N"];
+ departamento -> fato [taillabel="0..1",headlabel="N"];
+ semestre -> fato [taillabel="1",headlabel="N"];
+}

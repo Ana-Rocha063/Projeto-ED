@@ -1,0 +1,10 @@
+﻿{
+  "name": "mongo_fonte",
+  "hostname": "PREENCHER_HOST",
+  "port": "27017",
+  "dbName": "universidade",
+  "authenticationDatabaseName": "admin",
+  "authenticationUser": "PREENCHER_USUARIO",
+  "authenticationPassword": "PREENCHER_SENHA",
+  "authenticationMechanism": "SCRAM_SHA_256"
+}

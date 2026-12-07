@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pipeline>
+  <info>
+    <capture_transform_performance>N</capture_transform_performance>
+    <transform_performance_capturing_delay>1000</transform_performance_capturing_delay>
+    <transform_performance_capturing_size_limit>100</transform_performance_capturing_size_limit>
+    <pipeline_status>-1</pipeline_status>
+    <parameters/>
+    <name>15_integracao_ufs</name>
+    <name_sync_with_filename>Y</name_sync_with_filename>
+    <created_user>-</created_user>
+    <modified_user>-</modified_user>
+    <created_date>2026/12/07 06:59:29.547</created_date>
+    <modified_date>2026/12/07 07:23:28.080</modified_date>
+    <created_hop_version>2.20.0</created_hop_version>
+    <modified_hop_version>2.20.0</modified_hop_version>
+  </info>
+  <transform>
+    <type>ExecSql</type>
+    <name>Integrar dimensoes e fato UFS</name>
+    <connection>bd_destino</connection>
+    <sql_from_file/>
+    <sql>
+DO $etl$
+BEGIN
+
+    -- 1. Validar as tabelas intermediarias
+
+    IF (SELECT COUNT(*) FROM dw.stg_disciplina) &lt;&gt; 20125
+       OR (SELECT COUNT(*) FROM dw.stg_professor) &lt;&gt; 1810
+       OR (SELECT COUNT(*) FROM dw.stg_turma) &lt;&gt; 80862
+    THEN
+        RAISE EXCEPTION 'Carga intermediaria incompleta';
+    END IF;
+
+
+    -- 2. Complementar a dimensao departamento
+
+    INSERT INTO dw.dim_departamento (
+        codigo, nome
+    )
+    SELECT DISTINCT
+        s.departamento_responsavel,
+        'Não informado (' ||
+        s.departamento_responsavel || ')'
+    FROM dw.stg_disciplina s
+    WHERE s.departamento_responsavel IS NOT NULL
+    AND NOT EXISTS (
+        SELECT 1
+        FROM dw.dim_departamento d
+        WHERE d.codigo = s.departamento_responsavel
+    )
+    ON CONFLICT (codigo) DO NOTHING;
+
+
+    -- 3. Carregar dimensao disciplina
+
+    INSERT INTO dw.dim_disciplina (
+        codigo,
+        codigo_original,
+        nome,
+        departamento_responsavel,
+        creditos,
+        nivel
+    )
+    SELECT
+        codigo,
+        codigo_original,
+        nome,
+        departamento_responsavel,
+        creditos,
+        nivel
+    FROM dw.stg_disciplina
+
+    ON CONFLICT (codigo) DO UPDATE SET
+        codigo_original = EXCLUDED.codigo_original,
+        nome = EXCLUDED.nome,
+        departamento_responsavel =
+            EXCLUDED.departamento_responsavel,
+        creditos = EXCLUDED.creditos,
+        nivel = EXCLUDED.nivel;
+
+
+    -- 4. Complementar disciplinas nao resolvidas
+
+    INSERT INTO dw.dim_disciplina (
+        codigo,
+        codigo_original,
+        nome,
+        departamento_responsavel,
+        creditos
+    )
+    SELECT
+        codigo_dw,
+        NULLIF(codigo_original, ''),
+        COALESCE(
+            NULLIF(nome_original, ''),
+            'Não informado'
+        ),
+        NULL,
+        NULL
+    FROM dw.v_ufs_mapa_disciplina
+    WHERE situacao &lt;&gt; 'EXATA'
+
+    ON CONFLICT (codigo) DO NOTHING;
+
+
+    -- 5. Carregar dimensao professor
+
+    INSERT INTO dw.dim_professor (
+        identificador,
+        nome,
+        jornada_trabalho,
+        formacao,
+        departamento_lotacao
+    )
+    SELECT
+        'UFS-' || MD5(UPPER(TRIM(nome))),
+        TRIM(nome),
+        TRIM(jornada_trabalho),
+        TRIM(formacao),
+        TRIM(departamento_lotacao)
+    FROM dw.stg_professor
+    WHERE nome IS NOT NULL
+    AND TRIM(nome) &lt;&gt; ''
+
+    ON CONFLICT (identificador) DO UPDATE SET
+        nome = EXCLUDED.nome,
+        jornada_trabalho = EXCLUDED.jornada_trabalho,
+        formacao = EXCLUDED.formacao,
+        departamento_lotacao =
+            EXCLUDED.departamento_lotacao;
+
+
+    -- 6. Complementar professores historicos
+
+    INSERT INTO dw.dim_professor (
+        identificador,
+        nome
+    )
+    SELECT DISTINCT
+        'UFS-' || MD5(UPPER(TRIM(p.nome))),
+        UPPER(TRIM(p.nome))
+    FROM dw.stg_turma t
+    CROSS JOIN LATERAL
+        REGEXP_SPLIT_TO_TABLE(
+            COALESCE(t.docentes, ''),
+            ','
+        ) AS p(nome)
+    WHERE TRIM(p.nome) &lt;&gt; ''
+
+    ON CONFLICT (identificador) DO NOTHING;
+
+
+    -- 7. Carregar dimensao semestre
+
+    INSERT INTO dw.dim_semestre (
+        ano, periodo
+    )
+    SELECT DISTINCT ano, periodo
+    FROM dw.stg_turma
+    WHERE ano IS NOT NULL
+    AND periodo IS NOT NULL
+
+    ON CONFLICT (ano, periodo) DO NOTHING;
+
+
+      -- 8. Preparar e validar relacionamentos
+
+    CREATE TEMP TABLE tmp_fato_ufs
+    ON COMMIT DROP AS
+    SELECT *
+    FROM dw.v_ufs_fato_preparada;
+
+    ANALYZE tmp_fato_ufs;
+
+    IF EXISTS (
+        SELECT 1
+        FROM tmp_fato_ufs
+        WHERE id_disciplina IS NULL
+        OR id_semestre IS NULL
+        OR (
+            nome_docente IS NOT NULL
+            AND id_professor IS NULL
+        )
+        OR (
+            codigo_departamento IS NOT NULL
+            AND id_departamento IS NULL
+        )
+    )
+    THEN
+        RAISE EXCEPTION
+            'Erro de integridade na tabela fato UFS';
+    END IF;
+
+    IF (SELECT COUNT(*) FROM tmp_fato_ufs) &lt;&gt; 104316
+    THEN
+        RAISE EXCEPTION
+            'Quantidade de registros fato divergente';
+    END IF;
+
+
+    -- 9. Carregar tabela fato
+
+    INSERT INTO dw.fato_turma AS f (
+        identificacao_turma,
+        id_professor,
+        id_disciplina,
+        id_departamento,
+        id_semestre,
+        qtd_matriculados,
+        media_notas,
+        qtd_aprovados,
+        qtd_reprovados
+    )
+    SELECT
+        identificacao_turma,
+        id_professor,
+        id_disciplina,
+        id_departamento,
+        id_semestre,
+        qtd_matriculados,
+        media_notas,
+        qtd_aprovados,
+        qtd_reprovados
+    FROM tmp_fato_ufs
+
+    ON CONFLICT (
+        identificacao_turma,
+        id_professor,
+        id_disciplina,
+        id_semestre
+    )
+    DO UPDATE SET
+        id_departamento = EXCLUDED.id_departamento,
+        qtd_matriculados = EXCLUDED.qtd_matriculados,
+        media_notas = EXCLUDED.media_notas,
+        qtd_aprovados = EXCLUDED.qtd_aprovados,
+        qtd_reprovados = EXCLUDED.qtd_reprovados
+
+    WHERE ROW(
+        f.id_departamento,
+        f.qtd_matriculados,
+        f.media_notas,
+        f.qtd_aprovados,
+        f.qtd_reprovados
+    ) IS DISTINCT FROM ROW(
+        EXCLUDED.id_departamento,
+        EXCLUDED.qtd_matriculados,
+        EXCLUDED.media_notas,
+        EXCLUDED.qtd_aprovados,
+        EXCLUDED.qtd_reprovados
+    );
+    -- 10. Validar quantidade de turmas
+
+    IF (
+        SELECT COUNT(DISTINCT identificacao_turma)
+        FROM dw.fato_turma
+        WHERE identificacao_turma LIKE 'UFS-%'
+    ) &lt;&gt; 80862
+    THEN
+        RAISE EXCEPTION
+            'Quantidade de turmas UFS divergente';
+    END IF;
+
+
+    -- 11. Validar quantidade de matriculas
+
+    IF (
+        SELECT SUM(matriculados)
+        FROM dw.stg_turma
+    ) IS DISTINCT FROM (
+        SELECT SUM(matriculados)
+        FROM (
+            SELECT
+                identificacao_turma,
+                MAX(qtd_matriculados) AS matriculados
+            FROM dw.fato_turma
+            WHERE identificacao_turma LIKE 'UFS-%'
+            GROUP BY identificacao_turma
+        ) t
+    )
+    THEN
+        RAISE EXCEPTION
+            'Quantidade de matriculas UFS divergente';
+    END IF;
+
+END;
+$etl$;
+</sql>
+    <execute_each_row>N</execute_each_row>
+    <single_statement>Y</single_statement>
+    <replace_variables>N</replace_variables>
+    <quoteString>N</quoteString>
+    <set_params>N</set_params>
+    <arguments/>
+    <distribute>Y</distribute>
+    <copies>1</copies>
+    <GUI>
+      <xloc>304</xloc>
+      <yloc>176</yloc>
+    </GUI>
+    <partitioning>
+      <method>none</method>
+      <schema_name/>
+    </partitioning>
+    <attributes/>
+  </transform>
+  <order/>
+  <notepads/>
+  <attributes/>
+  <transform_error_handling/>
+</pipeline>

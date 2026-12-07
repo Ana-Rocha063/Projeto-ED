@@ -1,0 +1,16 @@
+﻿# Conexoes privadas
+/hop/metadata/mongodb-connection/
+/hop/metadata/rdbms/
+
+# Credenciais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Backups e temporarios
+*.backup
+*.log
+*.tmp
+*.bak
