@@ -1,0 +1,12 @@
+{
+  "engineRunConfiguration": {
+    "Local": {
+      "feedback_size": "50000",
+      "rowset_size": "10000",
+      "show_feedback": false
+    }
+  },
+  "name": "local",
+  "configurationVariables": [],
+  "defaultSelection": true
+}
