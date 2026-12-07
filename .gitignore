@@ -2,3 +2,12 @@
 __pycache__/
 venv/
 .venv/
+# Credenciais e arquivos privados
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.backup
+*.log
+*.bak

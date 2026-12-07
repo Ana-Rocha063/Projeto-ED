@@ -1,4 +1,4 @@
-﻿# Projeto Prático de Engenharia de Dados
+# Projeto Prático de Engenharia de Dados
 
 Repositório desenvolvido para a disciplina de Engenharia de Dados, ministrada pelo professor André Britto de Carvalho, na Universidade Federal de Sergipe (UFS).
 
@@ -56,17 +56,21 @@ Projeto-ED/
 ### 1. Instalar dependências
 
 ```bash
-pip install fastapi uvicorn pymongo python-dotenv
+python -m pip install -r requirements.txt
 ```
 
-Para a Parte 1, instalar também o driver PostgreSQL utilizado pela aplicação.
+O arquivo requirements.txt inclui as dependências das duas APIs.
 
 ### 2. Configurar as conexões
 
 Criar um arquivo `.env` com as configurações fornecidas pelos responsáveis:
 
 ```env
-DATABASE_URL=postgresql://USUARIO:SENHA@ENDPOINT_RDS:5432/universidade
+DB_HOST=ENDPOINT_RDS
+DB_PORT=5432
+DB_NAME=universidade
+DB_USER=USUARIO
+DB_PASSWORD=SUA_SENHA
 MONGO_URI=mongodb://USUARIO:SENHA@IP_PUBLICO_EC2:27017/?authSource=admin
 ```
 
@@ -254,3 +258,10 @@ As credenciais reais devem ser obtidas privadamente com os responsáveis pelos b
 Universidade Federal de Sergipe — UFS
 
 Disciplina: Engenharia de Dados — 2026
+
+
+## Integrantes
+
+- Ana Laylla Medeiros Rocha
+- Raíssa Cavalcante de Albuquerque Bitencurte
+- Natalia da Silva dos Santos
