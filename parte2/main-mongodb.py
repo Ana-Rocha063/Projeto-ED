@@ -36,6 +36,14 @@ def tratar_erro_mongo(e: Exception):
         )
     raise HTTPException(status_code=500, detail=str(e))
 
+def filtrar_campos_update(dados: BaseModel) -> dict:
+    placeholders = ("string", "", 0, 0.0, ["string"], [])
+    return {
+        campo: valor
+        for campo, valor in dados.model_dump().items()
+        if valor is not None and valor not in placeholders
+    }
+
 
 # Modelos Pydantic (Schemas de entrada)
 
@@ -50,7 +58,7 @@ class UsuarioCreate(BaseModel):
 
 
 class UsuarioUpdate(BaseModel):
-    nome: str
+    nome: Optional[str] = None
     data_nascimento: Optional[str] = None
     email: Optional[List[str]] = None
     telefone: Optional[List[str]] = None
@@ -67,9 +75,9 @@ class CursoCreate(BaseModel):
 
 
 class CursoUpdate(BaseModel):
-    nome: str
+    nome: Optional[str] = None
     grau: Optional[Literal["Bacharelado", "Licenciatura Plena"]] = None
-    turno: Literal["Matutino", "Vespertino", "Noturno", "Turno Indefinido"]
+    turno: Optional[Literal["Matutino", "Vespertino", "Noturno", "Turno Indefinido"]]
     campus: Optional[str] = None
     nivel: Optional[Literal["Graduação", "Mestrado", "Doutorado", "Lato"]] = None
 
@@ -131,8 +139,11 @@ def buscar_usuario(cpf: int):
 
 @app.put("/usuarios/{cpf}", tags=["Usuários"])
 def atualizar_usuario(cpf: int, dados: UsuarioUpdate):
+    campos = filtrar_campos_update(dados)
+    if not campos:
+        raise HTTPException(status_code=400, detail="Nenhum campo válido informado para atualização.")
     try:
-        res = db.usuarios.update_one({"cpf": cpf}, {"$set": dados.model_dump()})
+        res = db.usuarios.update_one({"cpf": cpf}, {"$set": campos})
     except (DuplicateKeyError, WriteError) as e:
         tratar_erro_mongo(e)
     if res.matched_count == 0:
@@ -156,7 +167,7 @@ def deletar_usuario(cpf: int):
 @app.post("/cursos", status_code=201, tags=["Cursos"])
 def criar_curso(curso: CursoCreate):
     doc = {
-        "idCurso": proximo_id(db.cursos, "idCursos"),
+        "idCurso": proximo_id(db.cursos, "idCurso"),
         **curso.model_dump(),
     }
     try:
@@ -182,8 +193,11 @@ def buscar_curso(id_curso: int):
 
 @app.put("/cursos/{id_curso}", tags=["Cursos"])
 def atualizar_curso(id_curso: int, dados: CursoUpdate):
+    campos = filtrar_campos_update(dados)
+    if not campos:
+        raise HTTPException(status_code=400, detail="Nenhum campo válido informado para atualização.")
     try:
-        res = db.cursos.update_one({"idCurso": id_curso}, {"$set": dados.model_dump()})
+        res = db.cursos.update_one({"idCurso": id_curso}, {"$set": campos})
     except (DuplicateKeyError, WriteError) as e:
         tratar_erro_mongo(e)
     if res.matched_count == 0:
@@ -235,13 +249,16 @@ def buscar_estudante(mat_estudante: str):
 
 @app.put("/estudantes/{mat_estudante}", tags=["Estudantes"])
 def atualizar_estudante(mat_estudante: str, dados: EstudanteUpdate):
-    if dados.cpf is not None and not db.usuarios.find_one({"cpf": dados.cpf}):
+    campos = filtrar_campos_update(dados)
+    if not campos:
+        raise HTTPException(status_code=400, detail="Nenhum campo válido informado para atualização.")
+    if "cpf" in campos and not db.usuarios.find_one({"cpf": campos["cpf"]}):
         raise HTTPException(
             status_code=400,
-            detail=f"Integridade referencial violada: CPF {dados.cpf} não existe em usuarios.",
+            detail=f"Integridade referencial violada: CPF {campos['cpf']} não existe em usuarios.",
         )
     try:
-        res = db.estudantes.update_one({"mat_estudante": mat_estudante}, {"$set": dados.model_dump()})
+        res = db.estudantes.update_one({"mat_estudante": mat_estudante}, {"$set": campos})
     except (DuplicateKeyError, WriteError) as e:
         tratar_erro_mongo(e)
     if res.matched_count == 0:
@@ -302,18 +319,21 @@ def buscar_vinculo(id_vinculo: int):
 
 @app.put("/vinculos/{id_vinculo}", tags=["Vínculos"])
 def atualizar_vinculo(id_vinculo: int, dados: VinculoUpdate):
-    if dados.mat_estudante is not None and not db.estudantes.find_one({"mat_estudante": dados.mat_estudante}):
+    campos = filtrar_campos_update(dados)
+    if not campos:
+        raise HTTPException(status_code=400, detail="Nenhum campo válido informado para atualização.")
+    if "mat_estudante" in campos and not db.estudantes.find_one({"mat_estudante": campos["mat_estudante"]}):
         raise HTTPException(
             status_code=400,
-            detail=f"Integridade referencial violada: estudante {dados.mat_estudante} não existe.",
+            detail=f"Integridade referencial violada: estudante {campos['mat_estudante']} não existe.",
         )
-    if dados.curso is not None and not db.cursos.find_one({"idCurso": dados.curso}):
+    if "curso" in campos and not db.cursos.find_one({"idCurso": campos["curso"]}):
         raise HTTPException(
             status_code=400,
-            detail=f"Integridade referencial violada: curso {dados.curso} não existe.",
+            detail=f"Integridade referencial violada: curso {campos['curso']} não existe.",
         )
     try:
-        res = db.vinculos.update_one({"idVinculo": id_vinculo}, {"$set": dados.model_dump()})
+        res = db.vinculos.update_one({"idVinculo": id_vinculo}, {"$set": campos})
     except (DuplicateKeyError, WriteError) as e:
         tratar_erro_mongo(e)
     if res.matched_count == 0:
