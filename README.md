@@ -273,3 +273,10 @@ Disciplina: Engenharia de Dados — 2026
 - [Relatorio da Parte 2](./parte2/docs/Relatorio_Parte_2_Grupo.docx)
 - [Diagrama MongoDB](./parte2/docs/diagrama_mongodb_universidade.xml)
 - [Documentacao da integracao](./parte-3-integracao/README.md)
+
+## Videos de demonstracao
+
+- Parte 1 - PostgreSQL: https://youtu.be/WDwfIfH8A-E
+- Parte 2 - MongoDB: https://youtu.be/ntSQz6sjSsA
+- Parte 3 - Apresentacao presencial.
+
