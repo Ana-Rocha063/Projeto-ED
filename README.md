@@ -23,6 +23,8 @@ Projeto-ED/
 |-- parte3/
 |   |-- hop/
 |   |   |-- 00_workflow_principal.hwf
+|   |   |-- 00_workflow_versao_A_completo.hwf
+|   |   |-- 00_workflow_versao_B_graduacao.hwf
 |   |   |-- 15 pipelines ETL (.hpl)
 |   |   |-- project-config.json
 |   |-- csv/
@@ -175,7 +177,6 @@ parte3/
            # turmas_2020.csv a turmas_2026.csv
   sql/     # scripts auxiliares fornecidos neste pacote
   docs/    # esquema estrela (PNG, SVG e fonte DOT)
-  README.md
 ```
 
 Este diretorio contem os 15 pipelines Apache Hop, o workflow principal, os 10 arquivos CSV, os scripts SQL auxiliares, a documentacao e o diagrama do esquema estrela. As credenciais reais nao sao disponibilizadas no repositorio por motivos de seguranca.
@@ -259,7 +260,7 @@ GROUP BY ano
 ORDER BY ano;
 ```
 
-### Resultados de referência — 07/12/2026
+### Resultados de referência
 
 | Indicador | Versão A (opcional) | Versão B (padrão) |
 |---|---:|---:|
@@ -274,7 +275,22 @@ ORDER BY ano;
 | Matrículas UFS, origem e DW | 1.524.714 | 1.405.168 |
 | Turmas UNIV | 27 | 27 |
 | Turmas nível G confirmado | 72.934 | 72.934 |
-| Turmas com nível desconhecido (`UFS-PEND`) | 90 | 0 *(excluídas da fato)* |
+| Turmas UFS de nível desconhecido (`UFS-PEND`) | 63 | 0 *(excluídas da fato)* |
+
+#### Versão B — Graduação (padrão)
+
+| Ano | Turmas UFS | Matrículas |
+|---|---:|---:|
+| 2020 | 10.136 | 199.826 |
+| 2021 | 10.386 | 199.134 |
+| 2022 | 9.589 | 188.371 |
+| 2023 | 9.687 | 198.156 |
+| 2024 | 10.704 | 205.399 |
+| 2025 | 11.100 | 209.330 |
+| 2026 | 11.332 | 204.952 |
+| Total | 72.934 | 1.405.168 |
+
+#### Versão A — Todos os níveis
 
 | Ano | Turmas UFS | Associações |
 |---|---:|---:|
@@ -286,7 +302,7 @@ ORDER BY ano;
 | 2025 | 12.277 | 15.567 |
 | 2026 | 12.505 | 16.091 |
 
-As quantidades correspondem aos arquivos utilizados na entrega; se as fontes mudarem, reavaliar as verificações de quantidade fixa do pipeline 15. As métricas das 27 turmas PostgreSQL coincidiram com o DW. A validação de atributos de disciplinas e professores cadastrados, integridade e duplicidade foi informada sem divergências. Em 07/12/2026, foi realizado com sucesso o teste de reconstrucao do Data Warehouse a partir das tabelas de dimensao e fato vazias. A execucao completa do workflow restabeleceu as quantidades esperadas nas cinco tabelas. Foram realizados dois backups de seguranca. A comparacao integral UFS, a auditoria completa dos CRUDs, a portabilidade em outro computador e a reexecucao apos esse teste ainda nao possuem comprovacao documentada.
+Os resultados correspondem aos arquivos utilizados na entrega. A execução dos 15 pipelines foi validada na AWS em 14/12/2026, com conferência das contagens, métricas, integridade referencial e ausência de duplicidades. A reconstrução do DW a partir de tabelas vazias e a reexecução do workflow foram testadas em ambiente local controlado. A portabilidade em outro computador e todos os possíveis cenários de CRUD não foram integralmente verificados. Caso os CSVs sejam atualizados, as verificações de quantidade do pipeline 15 deverão ser revisadas.
 
 ### Segurança e entrega
 
