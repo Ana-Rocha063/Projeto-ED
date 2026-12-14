@@ -20,12 +20,12 @@
     <name>Extrair professores PostgreSQL</name>
     <sql>SELECT
     p.mat_professor AS identificador,
-    u.nome,
+    COALESCE(u.nome, 'Não informado') AS nome,
     p.tipo_jornada_trabalho::VARCHAR AS jornada_trabalho,
     p.formacao::VARCHAR AS formacao,
     d.nome AS departamento_lotacao
 FROM universidade.professor p
-JOIN universidade.usuario u
+LEFT JOIN universidade.usuario u
     ON p.cpf = u.cpf
 LEFT JOIN universidade.departamento d
     ON p.departamento = d.cod_depto;</sql>
@@ -72,12 +72,12 @@ LEFT JOIN universidade.departamento d
         <update>Y</update>
       </value>
       <value>
-        <name>jornada_trabalho</name>
+        <name>jornada_trabalho_original</name>
         <rename>jornada_trabalho</rename>
         <update>Y</update>
       </value>
       <value>
-        <name>formacao</name>
+        <name>formacao_original</name>
         <rename>formacao</rename>
         <update>Y</update>
       </value>

@@ -504,9 +504,43 @@
     </partitioning>
     <attributes/>
   </transform>
+  <transform>
+    <type>ReplaceString</type>
+    <name>Normalizar aspas duplas</name>
+    <fields>
+      <field>
+        <in_stream_name>componente_curricular</in_stream_name>
+        <out_stream_name/>
+        <use_regex>N</use_regex>
+        <replace_string>""</replace_string>
+        <replace_by_string>"</replace_by_string>
+        <set_empty_string>N</set_empty_string>
+        <replace_field_by_string/>
+        <whole_word>N</whole_word>
+        <case_sensitive>N</case_sensitive>
+        <is_unicode>N</is_unicode>
+      </field>
+    </fields>
+    <distribute>Y</distribute>
+    <copies>1</copies>
+    <GUI>
+      <xloc>576</xloc>
+      <yloc>128</yloc>
+    </GUI>
+    <partitioning>
+      <method>none</method>
+      <schema_name/>
+    </partitioning>
+    <attributes/>
+  </transform>
   <order>
     <hop>
       <from>Extrair todas as turmas UFS</from>
+      <to>Normalizar aspas duplas</to>
+      <enabled>Y</enabled>
+    </hop>
+    <hop>
+      <from>Normalizar aspas duplas</from>
       <to>Carregar turmas em lotes</to>
       <enabled>Y</enabled>
     </hop>

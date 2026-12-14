@@ -159,7 +159,7 @@ ORDER BY t.id_turma;</sql>
       <table>fato_turma</table>
     </lookup>
     <commit>100</commit>
-    <update_bypassed>Y</update_bypassed>
+    <update_bypassed>N</update_bypassed>
     <connection>bd_destino</connection>
     <distribute>Y</distribute>
     <copies>1</copies>
@@ -226,7 +226,7 @@ ORDER BY t.id_turma;</sql>
         <name>codigo_disciplina</name>
         <name2/>
         <condition>=</condition>
-        <field>codigo</field>
+        <field>codigo_tecnico</field>
       </key>
       <value>
         <name>id_disciplina</name>
@@ -265,7 +265,7 @@ ORDER BY t.id_turma;</sql>
         <name>codigo_departamento</name>
         <name2/>
         <condition>=</condition>
-        <field>codigo</field>
+        <field>codigo_tecnico</field>
       </key>
       <value>
         <name>id_departamento</name>

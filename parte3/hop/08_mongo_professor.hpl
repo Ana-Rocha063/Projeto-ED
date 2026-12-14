@@ -36,12 +36,12 @@
         <update>Y</update>
       </value>
       <value>
-        <name>jornada_trabalho</name>
+        <name>jornada_trabalho_original</name>
         <rename>jornada_trabalho</rename>
         <update>Y</update>
       </value>
       <value>
-        <name>formacao</name>
+        <name>formacao_original</name>
         <rename>formacao</rename>
         <update>Y</update>
       </value>

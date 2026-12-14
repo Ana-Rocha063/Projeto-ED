@@ -5,7 +5,13 @@
     <transform_performance_capturing_delay>1000</transform_performance_capturing_delay>
     <transform_performance_capturing_size_limit>100</transform_performance_capturing_size_limit>
     <pipeline_status>-1</pipeline_status>
-    <parameters/>
+    <parameters>
+      <parameter>
+        <name>APENAS_GRADUACAO</name>
+        <default_value>true</default_value>
+        <description>true = Versao B padrao (filtro nivel = G na fato UFS); false = Versao A (DW completo, todos os niveis)</description>
+      </parameter>
+    </parameters>
     <name>15_integracao_ufs</name>
     <name_sync_with_filename>Y</name_sync_with_filename>
     <created_user>-</created_user>
@@ -22,6 +28,11 @@
     <sql_from_file/>
     <sql>
 DO $etl$
+DECLARE
+    v_apenas_graduacao BOOLEAN := LOWER(COALESCE(NULLIF(TRIM('${APENAS_GRADUACAO}'), ''), 'true')) IN ('true', 't', '1', 'yes', 'y', 'sim');
+    v_esperado_assoc INTEGER;
+    v_esperado_turmas INTEGER;
+    v_esperado_matriculas BIGINT;
 BEGIN
 
     -- 1. Validar as tabelas intermediarias
@@ -37,26 +48,30 @@ BEGIN
     -- 2. Complementar a dimensao departamento
 
     INSERT INTO dw.dim_departamento (
-        codigo, nome
+        codigo_tecnico, nome
     )
     SELECT DISTINCT
         s.departamento_responsavel,
         'Não informado (' ||
-        s.departamento_responsavel || ')'
+        CASE
+            WHEN s.departamento_responsavel LIKE 'UFS-%'
+                THEN SUBSTRING(s.departamento_responsavel FROM 5)
+            ELSE s.departamento_responsavel
+        END || ')'
     FROM dw.stg_disciplina s
     WHERE s.departamento_responsavel IS NOT NULL
     AND NOT EXISTS (
         SELECT 1
         FROM dw.dim_departamento d
-        WHERE d.codigo = s.departamento_responsavel
+        WHERE d.codigo_tecnico = s.departamento_responsavel
     )
-    ON CONFLICT (codigo) DO NOTHING;
+    ON CONFLICT (codigo_tecnico) DO NOTHING;
 
 
     -- 3. Carregar dimensao disciplina
 
     INSERT INTO dw.dim_disciplina (
-        codigo,
+        codigo_tecnico,
         codigo_original,
         nome,
         departamento_responsavel,
@@ -67,12 +82,16 @@ BEGIN
         codigo,
         codigo_original,
         nome,
-        departamento_responsavel,
+        CASE
+            WHEN departamento_responsavel LIKE 'UFS-%'
+                THEN SUBSTRING(departamento_responsavel FROM 5)
+            ELSE departamento_responsavel
+        END,
         creditos,
         nivel
     FROM dw.stg_disciplina
 
-    ON CONFLICT (codigo) DO UPDATE SET
+    ON CONFLICT (codigo_tecnico) DO UPDATE SET
         codigo_original = EXCLUDED.codigo_original,
         nome = EXCLUDED.nome,
         departamento_responsavel =
@@ -84,7 +103,7 @@ BEGIN
     -- 4. Complementar disciplinas nao resolvidas
 
     INSERT INTO dw.dim_disciplina (
-        codigo,
+        codigo_tecnico,
         codigo_original,
         nome,
         departamento_responsavel,
@@ -102,16 +121,16 @@ BEGIN
     FROM dw.v_ufs_mapa_disciplina
     WHERE situacao &lt;&gt; 'EXATA'
 
-    ON CONFLICT (codigo) DO NOTHING;
+    ON CONFLICT (codigo_tecnico) DO NOTHING;
 
 
-    -- 5. Carregar dimensao professor
+    -- 5. Carregar dimensao professor (valores originais gravados; jornada_trabalho e formacao geradas)
 
     INSERT INTO dw.dim_professor (
         identificador,
         nome,
-        jornada_trabalho,
-        formacao,
+        jornada_trabalho_original,
+        formacao_original,
         departamento_lotacao
     )
     SELECT
@@ -126,8 +145,8 @@ BEGIN
 
     ON CONFLICT (identificador) DO UPDATE SET
         nome = EXCLUDED.nome,
-        jornada_trabalho = EXCLUDED.jornada_trabalho,
-        formacao = EXCLUDED.formacao,
+        jornada_trabalho_original = EXCLUDED.jornada_trabalho_original,
+        formacao_original = EXCLUDED.formacao_original,
         departamento_lotacao =
             EXCLUDED.departamento_lotacao;
 
@@ -165,12 +184,23 @@ BEGIN
     ON CONFLICT (ano, periodo) DO NOTHING;
 
 
-      -- 8. Preparar e validar relacionamentos
+    -- 8. Preparar e validar relacionamentos (Versao A = todos os niveis; Versao B = apenas nivel G na fato UFS)
 
-    CREATE TEMP TABLE tmp_fato_ufs
-    ON COMMIT DROP AS
-    SELECT *
-    FROM dw.v_ufs_fato_preparada;
+    IF v_apenas_graduacao THEN
+        CREATE TEMP TABLE tmp_fato_ufs
+        ON COMMIT DROP AS
+        SELECT f.*
+        FROM dw.v_ufs_fato_preparada f
+        JOIN dw.dim_disciplina d ON d.id_disciplina = f.id_disciplina
+        WHERE d.nivel = 'G';
+    ELSE
+        CREATE TEMP TABLE tmp_fato_ufs
+        ON COMMIT DROP AS
+        SELECT *
+        FROM dw.v_ufs_fato_preparada;
+    END IF;
+
+    CREATE INDEX ON tmp_fato_ufs (identificacao_turma, id_disciplina, id_semestre);
 
     ANALYZE tmp_fato_ufs;
 
@@ -193,14 +223,33 @@ BEGIN
             'Erro de integridade na tabela fato UFS';
     END IF;
 
-    IF (SELECT COUNT(*) FROM tmp_fato_ufs) &lt;&gt; 104316
-    THEN
+    SELECT COUNT(*), COUNT(DISTINCT identificacao_turma)
+    INTO v_esperado_assoc, v_esperado_turmas
+    FROM tmp_fato_ufs;
+
+    IF NOT v_apenas_graduacao AND v_esperado_assoc &lt;&gt; 104316 THEN
         RAISE EXCEPTION
-            'Quantidade de registros fato divergente';
+            'Quantidade de registros fato divergente (Versao A): %', v_esperado_assoc;
+    END IF;
+
+    IF v_apenas_graduacao AND v_esperado_assoc &lt;&gt; 93181 THEN
+        RAISE EXCEPTION
+            'Quantidade de registros fato divergente (Versao B): %', v_esperado_assoc;
     END IF;
 
 
-    -- 9. Carregar tabela fato
+    -- 9. Carregar tabela fato (reconciliando UFS conforme versao/snapshot sem remover UNIV ou dimensoes)
+
+    DELETE FROM dw.fato_turma f
+    WHERE f.identificacao_turma LIKE 'UFS-%'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM tmp_fato_ufs t
+          WHERE t.identificacao_turma = f.identificacao_turma
+            AND t.id_professor IS NOT DISTINCT FROM f.id_professor
+            AND t.id_disciplina = f.id_disciplina
+            AND t.id_semestre = f.id_semestre
+      );
 
     INSERT INTO dw.fato_turma AS f (
         identificacao_turma,
@@ -251,13 +300,15 @@ BEGIN
         EXCLUDED.qtd_aprovados,
         EXCLUDED.qtd_reprovados
     );
+
+
     -- 10. Validar quantidade de turmas
 
     IF (
         SELECT COUNT(DISTINCT identificacao_turma)
         FROM dw.fato_turma
         WHERE identificacao_turma LIKE 'UFS-%'
-    ) &lt;&gt; 80862
+    ) &lt;&gt; v_esperado_turmas
     THEN
         RAISE EXCEPTION
             'Quantidade de turmas UFS divergente';
@@ -266,10 +317,21 @@ BEGIN
 
     -- 11. Validar quantidade de matriculas
 
-    IF (
+    IF v_apenas_graduacao THEN
         SELECT SUM(matriculados)
-        FROM dw.stg_turma
-    ) IS DISTINCT FROM (
+        INTO v_esperado_matriculas
+        FROM (
+            SELECT identificacao_turma, MAX(qtd_matriculados) AS matriculados
+            FROM tmp_fato_ufs
+            GROUP BY identificacao_turma
+        ) q;
+    ELSE
+        SELECT SUM(matriculados)
+        INTO v_esperado_matriculas
+        FROM dw.stg_turma;
+    END IF;
+
+    IF v_esperado_matriculas IS DISTINCT FROM (
         SELECT SUM(matriculados)
         FROM (
             SELECT
@@ -290,7 +352,7 @@ $etl$;
 </sql>
     <execute_each_row>N</execute_each_row>
     <single_statement>Y</single_statement>
-    <replace_variables>N</replace_variables>
+    <replace_variables>Y</replace_variables>
     <quoteString>N</quoteString>
     <set_params>N</set_params>
     <arguments/>

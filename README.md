@@ -183,10 +183,10 @@ Este diretorio contem os 15 pipelines Apache Hop, o workflow principal, os 10 ar
 ### Instalação e execução
 
 1. Disponibilizar PostgreSQL 15 ou superior (a restrição `UNIQUE NULLS NOT DISTINCT` requer essa versão) e MongoDB acessível na AWS. Verificar a versão com `SHOW server_version;`.
-2. No RDS, criar o database `dw_universidade` e o login `etl_user` se ainda não existirem. Definir a senha em ambiente privado, nunca no Git. Executar `sql/01_criar_dw.sql` e `sql/02_views.sql` como administrador conectado a esse database. Não é necessário recriar uma instalação existente; conferir o DDL real antes de usar os scripts de reprodução.
+2. No RDS, criar o database `dw_universidade` e o login `etl_user` se ainda não existirem. Definir a senha em ambiente privado, nunca no Git. Para uma instalação nova, executar `sql/01_criar_dw.sql` e `sql/02_views.sql` como administrador conectado a esse database. Para atualizar uma instalação pré-existente sem perder dados, fazer backup e executar `sql/07_migracao_codigos_negocio.sql` (com script de reversão em `sql/08_reversao_codigos_negocio.sql`).
 3. No Hop, abrir/importar o projeto cuja pasta inicial é `hop/`. Configurar `bd_fonte` (PostgreSQL `universidade`), `bd_destino` (PostgreSQL `dw_universidade`, login `etl_user`) e `mongo_fonte` (MongoDB `universidade`). Obter host, usuário e senha pelos responsáveis. Configurar a execução local. Não publicar senhas nem arquivos de conexão que as contenham.
-4. Conferir os quatro caminhos CSV com `${PROJECT_HOME}/../csv/`, sendo `PROJECT_HOME` a pasta `hop/`. No pipeline de turmas, manter a expressão `turmas_202[0-6]\.csv`, UTF-8, cabeçalho, separador vírgula, aspas duplas e quebras de linha dentro de campos delimitados. Verificar que todos os sete arquivos foram encontrados.
-5. Abrir `00_workflow_principal.hwf`. A ordem é 01–05 (PostgreSQL), 06–10 (MongoDB), 11–14 (CSV), 15 (integração SQL em lote), Success. A execução de cada pipeline deve terminar antes da próxima etapa, condicionada ao sucesso.
+4. Conferir os quatro caminhos CSV com `${PROJECT_HOME}/../csv/`, sendo `PROJECT_HOME` a pasta `hop/`. No pipeline `14_csv_turmas_staging.hpl`, manter a expressão `turmas_202[0-6]\.csv`, UTF-8, cabeçalho, separador vírgula, aspas duplas, quebras de linha dentro de campos delimitados e a transformação `Normalizar aspas duplas` (`""` → `"` em `componente_curricular`), evitando que as duas turmas de graduação `ARQUI0090` fiquem sem correspondência. Verificar que todos os sete arquivos foram encontrados.
+5. Abrir `00_workflow_principal.hwf` (**Versão B — padrão de entrega**, `APENAS_GRADUACAO = true`, filtrando exclusivamente `nivel = 'G'` na tabela fato UFS enquanto preserva todas as disciplinas em `dim_disciplina`, inclusive os 333 componentes `RMU%`) ou explicitamente `00_workflow_versao_B_graduacao.hwf` (`APENAS_GRADUACAO = true`). Caso deseje executar todos os níveis acadêmicos na tabela fato, usar `00_workflow_versao_A_completo.hwf` (**Versão A**, `APENAS_GRADUACAO = false`) ou passar `-p APENAS_GRADUACAO=false` via CLI. A ordem é 01–05 (PostgreSQL), 06–10 (MongoDB), 11–14 (CSV), 15 (integração SQL em lote), Success. Ao alternar entre Versão A e Versão B em qualquer direção, o pipeline 15 reconcilia automaticamente as linhas UFS na `fato_turma` (removendo apenas associações UFS fora do conjunto esperado, sem perda das linhas `UNIV-` e sem duplicidades). Em DW migrado a partir do snapshot original, espera-se `20.174` registros em `dim_disciplina` (preservando sem exclusões destrutivas o registro auxiliar legado não referenciado `UFS-PEND-7d931edb10e7b4558033cc8e49443cf4`), enquanto em uma reconstrução completa a partir de tabelas vazias espera-se `20.173` disciplinas (`29` registros `UFS-PEND-*` em vez de `30`). Para demonstração a partir de DW vazio, usar `sql/04_limpeza_CONTROLADA.sql` (com backup prévio).
 6. Executar `sql/03_validacao_dw.sql` e comparar as fontes. `sql/06_auditoria_postgresql_fonte.sql` é executado no banco fonte, não no DW. Conferir também a extração MongoDB e os registros CRUD relevantes, inclusive chaves e valores que divergem entre as fontes.
 7. Para a demonstração com DW vazio, fazer backup antes. Somente com todas as fontes disponíveis e autorização, usar `sql/04_limpeza_CONTROLADA.sql` (por padrão desfaz a limpeza; ler instruções internas), executar o workflow e repetir a validação. Executar novamente o workflow sem limpar para testar ausência de duplicidades. Não limpar o banco de origem.
 
@@ -196,29 +196,85 @@ Este diretorio contem os 15 pipelines Apache Hop, o workflow principal, os 10 ar
 
 As dimensões representam departamento, disciplina, professor e semestre. A granularidade da fato é uma associação de turma, disciplina, semestre e professor. Uma turma com vários professores possui múltiplas linhas, com as métricas da turma repetidas. Para calcular matrículas globais da UFS, agrupar por identificação de turma antes de somar. Matrículas não representam alunos únicos.
 
-- Os códigos UFS usam prefixo `UFS-`. O identificador original de componente é preservado em `codigo_original`; a chave técnica da disciplina cadastrada usa o `id_componente`. O relacionamento com turmas compara código e nome normalizados. Para correspondência ausente ou ambígua, cria-se registro auxiliar, sem inventar créditos ou departamento. Os dois códigos de departamento ausentes no cadastro recebem descrição explícita de desconhecido.
-- O SIAPE da UFS é mascarado. A chave técnica de professor usa MD5 do nome normalizado; nomes históricos sem correspondência são preservados sem atributos desconhecidos. Podem existir homônimos e variantes de grafia, o que impede afirmar que a contagem equivale ao número de pessoas únicas.
+- **Separação entre identificadores técnicos e códigos de negócio:** para evitar colisões entre fontes sem dificultar consultas SQL simples, as dimensões separam a chave técnica (com restrição `UNIQUE`) dos campos de negócio (expostos via colunas geradas `STORED` no PostgreSQL, indexadas sem unicidade artificial):
+  - `dw.dim_disciplina`: preserva a identidade técnica em `codigo_tecnico` (`UFS-<id_componente>`, `UFS-PEND-<md5>` ou código original UNIV), mantém `codigo_original` para compatibilidade e disponibiliza o código de negócio em `codigo` (`COALESCE(NULLIF(TRIM(codigo_original), ''), CASE WHEN codigo_tecnico LIKE 'UFS-%' THEN NULL ELSE codigo_tecnico END)`), evitando vazar prefixos técnicos mesmo em eventuais registros futuros sem `codigo_original`. O atributo `departamento_responsavel` também é armazenado sem prefixo técnico `UFS-`. O relacionamento com turmas compara código e nome normalizados; para correspondência ausente ou ambígua, cria-se registro auxiliar sem inventar créditos ou departamento.
+  - `dw.dim_departamento`: preserva a identidade técnica em `codigo_tecnico` (`UFS-<SIGLA>` para UFS e sigla direta para UNIV) e disponibiliza a sigla original sem prefixo técnico em `codigo`. Registros de fontes distintas com a mesma sigla (`DCOMP`, `DMA`, `DFI`, `DECAT` e `DEL`) não são fundidos artificialmente. Os dois códigos ausentes no cadastro recebem descrição limpa (`Não informado (CAA)` e `Não informado (UFS)`).
+  - `dw.dim_professor`: preserva a chave técnica `identificador` (`mat_professor` para UNIV e `'UFS-' || MD5(nome)` para UFS, já que o SIAPE dos CSVs é mascarado) e disponibiliza o identificador original em `codigo` apenas quando real (matrícula UNIV), permanecendo `NULL` para docentes da UFS sem inventar SIAPEs. Os valores originais de jornada e formação são preservados em `jornada_trabalho_original` e `formacao_original`, enquanto as colunas geradas `jornada_trabalho` (`DEDICAÇÃO EXCLUSIVA` → `DE`, `40 HORAS SEMANAIS` → `40h`, `20 HORAS SEMANAIS` → `20h`) e `formacao` (`DOUTORADO` → `Doutorado`, `MESTRADO` → `Mestrado`, `ESPECIALIZAÇÃO` → `Especialização`, `GRADUAÇÃO` → `Graduação`, `PÓS-DOUTORADO` → `Pós-Doutorado`, `SEM TITULAÇÃO` → `Sem Titulação`) padronizam apenas equivalências comprovadas entre fontes, mantendo `NULL` para os 1.755 docentes históricos e preservando `nome` e `departamento_lotacao` sem alteração de grafia ou remoção de acentos.
+  - `dw.dim_semestre`: mantém `ano` e `periodo` diretamente consultáveis (`UNIQUE (ano, periodo)`).
+- **Versão B (padrão de entrega, `APENAS_GRADUACAO = true`) vs. Versão A (`APENAS_GRADUACAO = false`):**
+  - Na **Versão B (padrão)**, todas as disciplinas da UFS e UNIV (inclusive os `333` componentes `RMU%` de nível `R`) são preservadas em `dw.dim_disciplina` (`20.174` em DW migrado ou `20.173` em carga do zero), todas as `27` turmas UNIV permanecem na fato e apenas as turmas UFS com nível `G` confirmado por `(codigo, nome)` entram em `dw.fato_turma` (`72.934` turmas UFS / `93.181` associações / `1.405.168` matrículas deduplicadas; total na fato: `93.208` linhas; `0` turmas RMU na fato), incluindo as duas turmas `ARQUI0090` (`26` matrículas) recuperadas pela normalização de aspas duplas em `14_csv_turmas_staging.hpl`. Turmas UFS de nível desconhecido (`UFS-PEND`, `63` turmas / `93` associações) ficam fora da fato na Versão B por não terem nível `G` confirmado.
+  - Na **Versão A (`00_workflow_versao_A_completo.hwf` ou `-p APENAS_GRADUACAO=false`)**, todas as `80.862` turmas UFS (`104.316` associações, `1.524.714` matrículas, incluindo os `333` componentes `RMU%` de nível `R` com `609` turmas / `890` associações) e as `27` turmas UNIV são integradas em `dw.fato_turma` (`104.343` linhas no total), com o recorte de graduação também disponível em `dw.v_fato_graduacao` (`d.nivel = 'G'`).
+  - **Diferença esperada em `dim_disciplina` entre DW migrado e reconstrução do zero:** após a correção de aspas duplas do componente `ARQUI0090` (`UFS-30784`), as duas turmas de `2020/1` passam a casar exatamente com `UFS-30784`. Em um banco pré-existente migrado, o antigo registro auxiliar não referenciado `UFS-PEND-7d931edb10e7b4558033cc8e49443cf4` é preservado em `dim_disciplina` (`20.174` disciplinas, sem exclusão destrutiva em dimensões), enquanto numa reconstrução limpa a partir das tabelas vazias esse registro auxiliar não é gerado (`20.173` disciplinas, com `29` `UFS-PEND-*` em vez de `30`).
 - A identidade técnica das turmas UFS usa MD5 da representação JSONB dos 18 campos da staging. Duplicatas integralmente idênticas são tratadas como uma linha de origem. Alterações no conteúdo podem mudar a chave, portanto a carga foi projetada para o snapshot utilizado; não é uma estratégia completa de atualização incremental de dados mutáveis.
 - As turmas sem docentes mantêm a FK de professor nula. A média, aprovados (nota >= 5) e reprovados (nota < 5) são nulos quando indisponíveis. Os CSVs da UFS não contêm notas.
-- Os bancos PostgreSQL e MongoDB utilizam a chave `UNIV-` para registros compartilhados. A equivalência de chaves e atributos entre as fontes precisa ser auditada: diferenças podem ser sobrescritas conforme a ordem de execução. Não se deve afirmar cobertura integral dos CRUDs sem conferir as duas fontes e corrigir colisões relevantes.
-- A integração completa preserva todos os níveis dos CSVs. `dw.v_fato_graduacao` seleciona somente disciplinas com nível G confirmado no cadastro. Disciplinas sem nível permanecem desconhecidas. O recorte não comprova o nível acadêmico das turmas UNIV nem das disciplinas auxiliares; confirmar com as fontes ou o professor se a entrega exige exclusividade de graduação na tabela física.
+- Os bancos PostgreSQL e MongoDB utilizam a chave `UNIV-` na identificação de turmas na tabela fato (`identificacao_turma`). Alterações em registros presentes apenas no PostgreSQL ou apenas no MongoDB são integradas sem conflito; em registros espelhados existentes em ambas as fontes, a etapa MongoDB (`06–10`) executa após a etapa PostgreSQL (`01–05`), sobrescrevendo valores divergentes conforme a ordem do workflow.
+
+#### Exemplos de consultas simples e analíticas
+
+As dimensões podem ser consultadas diretamente por códigos e atributos de negócio, sem prefixos técnicos nem tabelas de staging:
+
+```sql
+-- Disciplinas pelo código original de negócio (333 RMU nas versões A e B)
+SELECT id_disciplina, codigo, codigo_tecnico, nome, departamento_responsavel, creditos, nivel
+FROM dw.dim_disciplina
+WHERE codigo ILIKE 'RMU%';
+
+-- Departamentos pela sigla original (retorna registros de todas as fontes)
+SELECT * FROM dw.dim_departamento WHERE codigo = 'DCOMP';
+
+-- Professores por nome, jornada padronizada, formação padronizada ou lotação (com ILIKE)
+SELECT * FROM dw.dim_professor WHERE nome = 'Prof A';
+SELECT * FROM dw.dim_professor WHERE jornada_trabalho = 'DE';
+SELECT * FROM dw.dim_professor WHERE formacao = 'Doutorado';
+SELECT * FROM dw.dim_professor WHERE departamento_lotacao ILIKE '%computação%';
+
+-- Semestres por ano
+SELECT * FROM dw.dim_semestre WHERE ano = 2025;
+
+-- Consulta analítica partindo da tabela fato com JOIN na dimensão (Versão B: 0 turmas pois RMU é nível R; Versão A: 890 associações / 609 turmas)
+SELECT f.identificacao_turma, d.codigo, d.nome, s.ano, s.periodo, f.qtd_matriculados
+FROM dw.fato_turma f
+JOIN dw.dim_disciplina d ON f.id_disciplina = d.id_disciplina
+JOIN dw.dim_semestre s ON f.id_semestre = s.id_semestre
+WHERE d.codigo ILIKE 'RMU%';
+
+-- Consulta analítica das turmas de graduação (ex.: ARQUI0090 recuperada na Versão B)
+SELECT f.identificacao_turma, d.codigo, d.nome, d.nivel, s.ano, s.periodo, f.qtd_matriculados
+FROM dw.fato_turma f
+JOIN dw.dim_disciplina d ON f.id_disciplina = d.id_disciplina
+JOIN dw.dim_semestre s ON f.id_semestre = s.id_semestre
+WHERE d.codigo = 'ARQUI0090';
+
+-- Totalização correta no grão turma (evita somar matrículas repetidas quando há múltiplos docentes)
+WITH turma AS (
+  SELECT f.identificacao_turma, s.ano, MAX(f.qtd_matriculados) AS matriculados
+  FROM dw.fato_turma f
+  JOIN dw.dim_semestre s USING (id_semestre)
+  WHERE f.identificacao_turma LIKE 'UFS-%'
+  GROUP BY 1, 2
+)
+SELECT ano, COUNT(*) AS turmas, SUM(matriculados) AS matriculas
+FROM turma
+GROUP BY ano
+ORDER BY ano;
+```
 
 ### Resultados de referência — 07/12/2026
 
-| Indicador | Valor informado/validado no ambiente do grupo |
-|---|---:|
-| Departamentos | 240 |
-| Disciplinas | 20.174 |
-| Professores (chaves técnicas) | 3.580 |
-| Semestres | 37 |
-| Fato (associações) | 104.343 |
-| Turmas distintas | 80.889 |
-| Turmas UFS | 80.862 |
-| Associações UFS | 104.316 |
-| Matrículas UFS, origem e DW | 1.524.714 |
-| Turmas UNIV | 27 |
-| Turmas nível G confirmado | 72.932 |
-| Turmas com nível desconhecido | 92 |
+| Indicador | Versão A (opcional) | Versão B (padrão) |
+|---|---:|---:|
+| Departamentos | 240 | 240 |
+| Disciplinas *(migrado / carga do zero)* | 20.174 / 20.173 | 20.174 / 20.173 |
+| Professores (chaves técnicas) | 3.580 | 3.580 |
+| Semestres | 37 | 37 |
+| Fato (associações) | 104.343 | 93.208 |
+| Turmas distintas | 80.889 | 72.961 |
+| Turmas UFS | 80.862 | 72.934 |
+| Associações UFS | 104.316 | 93.181 |
+| Matrículas UFS, origem e DW | 1.524.714 | 1.405.168 |
+| Turmas UNIV | 27 | 27 |
+| Turmas nível G confirmado | 72.934 | 72.934 |
+| Turmas com nível desconhecido (`UFS-PEND`) | 90 | 0 *(excluídas da fato)* |
 
 | Ano | Turmas UFS | Associações |
 |---|---:|---:|

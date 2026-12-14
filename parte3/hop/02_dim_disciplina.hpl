@@ -52,12 +52,12 @@ FROM universidade.disciplina;</sql>
     <lookup>
       <key>
         <name>codigo</name>
-        <field>codigo</field>
+        <field>codigo_tecnico</field>
         <condition>=</condition>
         <name2/>
       </key>
       <value>
-        <name>codigo</name>
+        <name>codigo_tecnico</name>
         <rename>codigo</rename>
         <update>N</update>
       </value>

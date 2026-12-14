@@ -159,7 +159,7 @@
         <name>codigo_disciplina</name>
         <name2/>
         <condition>=</condition>
-        <field>codigo</field>
+        <field>codigo_tecnico</field>
       </key>
       <value>
         <name>id_disciplina</name>
@@ -198,7 +198,7 @@
         <name>codigo_departamento</name>
         <name2/>
         <condition>=</condition>
-        <field>codigo</field>
+        <field>codigo_tecnico</field>
       </key>
       <value>
         <name>id_departamento</name>

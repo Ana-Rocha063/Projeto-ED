@@ -3,8 +3,8 @@ BEGIN;
 CREATE OR REPLACE VIEW dw.v_ufs_mapa_disciplina AS
 WITH cadastro AS (
  SELECT UPPER(TRIM(codigo_original)) AS cod, UPPER(TRIM(nome)) AS nome,
- COUNT(*) AS quantidade, MIN(codigo) AS codigo_dw
- FROM dw.dim_disciplina WHERE codigo ~ '^UFS-[0-9]+$' GROUP BY 1,2
+ COUNT(*) AS quantidade, MIN(codigo_tecnico) AS codigo_dw
+ FROM dw.dim_disciplina WHERE codigo_tecnico ~ '^UFS-[0-9]+$' GROUP BY 1,2
 ), origem AS (
  SELECT DISTINCT COALESCE(UPPER(TRIM(codigo_componente)), '') AS cod,
  COALESCE(UPPER(TRIM(componente_curricular)), '') AS nome FROM dw.stg_turma
@@ -41,13 +41,18 @@ LEFT JOIN dw.dim_professor p ON p.identificador='UFS-' || MD5(t.nome)
 LEFT JOIN dw.v_ufs_mapa_disciplina m
  ON m.codigo_original=COALESCE(UPPER(TRIM(t.codigo_componente)),'')
  AND m.nome_original=COALESCE(UPPER(TRIM(t.componente_curricular)),'')
-LEFT JOIN dw.dim_disciplina d ON d.codigo=m.codigo_dw
-LEFT JOIN dw.dim_departamento dep ON dep.codigo=d.departamento_responsavel
+LEFT JOIN dw.dim_disciplina d ON d.codigo_tecnico=m.codigo_dw
+LEFT JOIN dw.dim_departamento dep
+ ON dep.codigo_tecnico = CASE
+  WHEN d.departamento_responsavel LIKE 'UFS-%' THEN d.departamento_responsavel
+  ELSE 'UFS-' || d.departamento_responsavel
+ END
 LEFT JOIN dw.dim_semestre s ON s.ano=t.ano AND s.periodo=t.periodo;
 
 CREATE OR REPLACE VIEW dw.v_fato_graduacao AS
 SELECT f.* FROM dw.fato_turma f JOIN dw.dim_disciplina d
  ON d.id_disciplina=f.id_disciplina WHERE d.nivel='G';
+
 GRANT SELECT ON dw.v_ufs_mapa_disciplina,dw.v_ufs_turma_origem,
  dw.v_ufs_fato_preparada,dw.v_fato_graduacao TO etl_user;
 COMMIT;
